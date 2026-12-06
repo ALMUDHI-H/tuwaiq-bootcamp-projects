@@ -51,13 +51,13 @@ Joined on `customer_id` (one customer → many orders). Period: June → October
 | Impossible sales | remove negative, free-but-delivered and > 10,000-SAR orders |
 | Net order spend | `items − discount + shipping − refund`, never below 0; cancelled = 0 |
 | Impossible ages / households | set to missing → **median of the training set** |
-| Scaling / encoding | `log1p` + `StandardScaler` for money, `StandardScaler` for other numbers, one-hot for `city` and `preferred_channel` — all inside a `Pipeline` |
+| Scaling | `log1p` + `StandardScaler` for money columns, `StandardScaler` for the rest — inside a `Pipeline` |
 
 ![Class balance](images/class_balance.png)
 
 ## 5. Feature Engineering
 
-Many orders → **one row per customer**, using orders **≤ 2026-09-30 only**.
+Many orders → **one row per customer**, using orders **≤ 2026-09-30 only** → 26 candidate features.
 
 | Group | Features |
 |---|---|
@@ -69,9 +69,17 @@ Many orders → **one row per customer**, using orders **≤ 2026-09-30 only**.
 | Time windows | `spend_last_30d`, `spend_prev_30d`, `orders_last_30d` |
 | Ratio | `recent_share` (last-30-days spend ÷ total spend) |
 | Profile | `loyalty_level`, `age`, `household_size`, `annual_income_sar`, `tenure_days`, `marketing_opt_in`, `city`, `preferred_channel` |
-| Transform | `log1p` on the 8 money columns |
+| Transform | `log1p` on the 7 money columns |
 
 **Leakage removed:** `app_sessions_30d` (its window overlaps October) and `support_tickets_90d` (unknown window).
+
+**Feature selection (26 → 16):** the 16 core features gave a higher cross-validated ROC-AUC for every model and an equal or higher F1.
+
+| Model | CV F1 (26 → 16) | CV ROC-AUC (26 → 16) |
+|---|---|---|
+| Random Forest | 0.659 → **0.679** | 0.737 → **0.741** |
+| Logistic Regression | 0.649 → **0.661** | 0.737 → **0.753** |
+| KNN | 0.648 → **0.649** | 0.729 → **0.733** |
 
 ## 6. Model Implementation
 
@@ -80,51 +88,55 @@ Many orders → **one row per customer**, using orders **≤ 2026-09-30 only**.
 | Model | Tuned hyperparameters | Best values |
 |---|---|---|
 | Logistic Regression | `C` | 0.01 |
-| KNN Classifier | `n_neighbors`, `weights` | 45, uniform |
-| Decision Tree | `max_depth`, `min_samples_leaf` | 3, 20 |
-| Random Forest | `max_depth`, `min_samples_leaf`, `max_features` | 5, 10, 0.5 |
-| Gradient Boosting | `n_estimators`, `learning_rate`, `max_depth` | 200, 0.1, 1 |
-| SVC (RBF) | `C`, `gamma` | 1, 0.003 |
-| Naive Bayes (Gaussian) | `var_smoothing` | 0.1 |
+| KNN Classifier | `n_neighbors`, `weights` | 161, uniform |
+| Decision Tree | `max_depth`, `min_samples_leaf` | 3, 40 |
+| Random Forest | `max_depth`, `min_samples_leaf`, `max_features` | 5, 20, 0.5 |
+| Gradient Boosting | `n_estimators`, `learning_rate`, `max_depth` | 300, 0.01, 1 |
+| SVC (RBF) | `C`, `gamma` | 3, 0.001 |
+| Naive Bayes (Gaussian) | `var_smoothing` | 3 |
 
 ## 7. Model Comparison & Evaluation Results
 
 CV = stratified 5-fold × 3 repeats on the training set · Test = 84 unseen customers.
 
-| Model | CV F1 | Test Accuracy | Test Precision | Test Recall | Test F1 | Test ROC-AUC |
-|---|---:|---:|---:|---:|---:|---:|
-| **Naive Bayes** 🏆 | **0.672** | **0.702** | **0.619** | 0.743 | **0.675** | **0.780** |
-| Random Forest | 0.670 | 0.643 | 0.558 | 0.686 | 0.615 | 0.738 |
-| SVC | 0.664 | 0.679 | 0.600 | 0.686 | 0.640 | 0.753 |
-| Logistic Regression | 0.660 | 0.679 | 0.600 | 0.686 | 0.640 | 0.760 |
-| Gradient Boosting | 0.659 | 0.655 | 0.575 | 0.657 | 0.613 | 0.725 |
-| KNN Classifier | 0.650 | 0.667 | 0.581 | 0.714 | 0.641 | 0.749 |
-| Decision Tree | 0.631 | 0.643 | 0.549 | **0.800** | 0.651 | 0.748 |
-| Baseline (majority class) | — | 0.583 | — | — | 0.000 | 0.500 |
+| Model | CV F1 | CV ROC-AUC | Test Accuracy | Test Precision | Test Recall | Test F1 | Test ROC-AUC |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Random Forest | **0.683** | 0.746 | 0.631 | 0.545 | 0.686 | 0.608 | 0.749 |
+| **KNN Classifier** 🏆 | 0.682 | 0.750 | 0.679 | **0.600** | 0.686 | 0.640 | 0.752 |
+| Gradient Boosting | 0.681 | 0.744 | 0.643 | 0.558 | 0.686 | 0.615 | 0.751 |
+| Naive Bayes | 0.677 | 0.743 | **0.690** | **0.600** | **0.771** | **0.675** | **0.777** |
+| SVC | 0.667 | **0.753** | 0.667 | 0.585 | 0.686 | 0.632 | 0.755 |
+| Logistic Regression | 0.661 | **0.753** | 0.679 | 0.595 | 0.714 | 0.649 | 0.770 |
+| Decision Tree | 0.650 | 0.709 | 0.631 | 0.553 | 0.600 | 0.575 | 0.716 |
+| Baseline (majority class) | — | — | 0.583 | — | — | 0.000 | 0.500 |
 
 ![Model comparison](images/model_comparison.png)
 ![Confusion matrices](images/confusion_matrices.png)
 ![ROC curves](images/roc_curves.png)
 
-## 8. Best Model — Gaussian Naive Bayes
+## 8. Best Model — KNN Classifier
 
-**Highest F1 in repeated cross-validation, and best Accuracy, Precision, F1 and ROC-AUC on the test set.**
-It found **26 of 35** high-value customers, and **62 %** of the customers it flags are truly high-value (random = 42 %).
+**Selection rule (same as the regression project, fixed before looking at the test set):** highest CV F1; if other models are within 1 %, prefer the highest CV ROC-AUC.
 
-1. **Simple model for small data:** only a mean and variance per feature per class → low variance with 336 training customers.
-2. **The log transform fits its assumption:** after `log1p`, money features are close to the bell shape Gaussian NB expects.
-3. **Many weak signals added together:** basket size, recency, recent spend, returns and cancellations each add a little evidence.
+Random Forest, KNN, Gradient Boosting and Naive Bayes are tied within 1 % on CV F1 → **KNN** has the highest CV ROC-AUC (0.750) among them.
+On the test set it found **24 of 35** high-value customers, and **60 %** of the customers it flags are truly high-value (random = 42 %).
 
-Notes: the race is close (Random Forest 0.670 CV F1). Gradient Boosting looked best during tuning (0.697) but dropped to 0.659 in repeated CV — single-split tuning scores can be optimistic.
+1. **"Customers like this one":** KNN votes among the most similar customers; similar spending histories → similar next month.
+2. **A large neighbourhood for a noisy target:** voting over 161 neighbours smooths the noise.
+3. **Good features make distances meaningful:** 16 selected features + `log1p` + scaling.
+
+Honest note: Naive Bayes scores highest on this test set (F1 0.68, ROC-AUC 0.78), but the model is chosen on cross-validation — with 84 test customers, one or two customers change the result.
+
+**What improved the results** (judged by cross-validation only): feature selection 26 → 16 and wider hyperparameter grids. Average CV F1 of the 7 models rose from 0.658 to **0.672**, average CV ROC-AUC from 0.723 to **0.743**.
 
 ![Feature importance](images/best_model_feature_importance.png)
 
 ## 9. Conclusion
 
-* The **simplest model won** because the data is small and the features were prepared well.
-* **Past behaviour** (basket size, recency, last-30-days spend) drives the prediction; demographics add little.
+* Feature selection and the log transform raised every model — preparation matters more than the algorithm.
+* **Past behaviour** (total spend, basket size, recent activity) drives the prediction.
 * Accuracy alone hides the business cost — precision, recall and the confusion matrix show missed VIPs vs wasted offers.
-* Next steps: more months of history, a threshold tuned to the marketing budget, probability calibration.
+* When models tie, a selection rule fixed in advance keeps the test set an honest check.
 
 ---
 
@@ -136,7 +148,7 @@ high-value-customer-classification/
 ├── notebooks/
 │   └── high_value_customer_classification.ipynb   full project, executed with outputs
 ├── src/
-│   └── data_pipeline.py  cleaning, net-spend rule, features (commented)
+│   └── data_pipeline.py  cleaning, net-spend rule, features
 ├── images/               charts used in this README
 ├── results/
 │   └── classification_results.csv

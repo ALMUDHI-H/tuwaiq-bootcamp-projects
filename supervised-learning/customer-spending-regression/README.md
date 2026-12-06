@@ -3,7 +3,7 @@
 **Supervised Learning Assignment · Tuwaiq Academy — AI Model Building & Development Bootcamp**
 **Author:** Hattan Almudhi
 
-Predict **how many riyals each customer will spend next month**, compare **6 regression algorithms**, and pick the best one.
+Predict **how many riyals each customer will spend next month**, compare **6 regression algorithms** (+ a bonus ensemble), and pick the best one.
 
 ---
 
@@ -48,13 +48,14 @@ Joined on `customer_id` (one customer → many orders). Period: June → October
 | Impossible sales | remove negative, free-but-delivered and > 10,000-SAR orders |
 | Net order spend | `items − discount + shipping − refund`, never below 0; cancelled = 0 |
 | Impossible ages / households | set to missing → **median of the training set** |
-| Scaling / encoding | `StandardScaler` for numbers, one-hot for `city` and `preferred_channel` — all inside a `Pipeline` (no leakage) |
+| Scaling | `StandardScaler` inside a `Pipeline` (no leakage) |
+| Extreme targets | while **training**, October spend is capped at the 99th percentile (1,912 SAR); evaluation always uses the **real** values |
 
 ![Weekly spend](images/weekly_spend.png)
 
 ## 5. Feature Engineering
 
-Many orders → **one row per customer**, using orders **≤ 2026-09-30 only**.
+Many orders → **one row per customer**, using orders **≤ 2026-09-30 only** → 26 candidate features.
 
 | Group | Features |
 |---|---|
@@ -69,6 +70,14 @@ Many orders → **one row per customer**, using orders **≤ 2026-09-30 only**.
 
 **Leakage removed:** `app_sessions_30d` (its window overlaps October) and `support_tickets_90d` (unknown window).
 
+**Feature selection (26 → 16):** the 16 core features (total spend, basket size, recent activity, recency, loyalty, returns, cancellations, variety, age, income) gave a lower cross-validated MAE for every model tested.
+
+| Model | 26 features | 16 core features |
+|---|---:|---:|
+| Linear Regression | 284.0 | **270.0** |
+| KNN (k = 35) | 267.6 | **265.5** |
+| SVR | 255.2 | **251.8** |
+
 ## 6. Model Implementation
 
 80 / 20 split (`random_state = 42`). Every model is a `Pipeline(preprocessing → model)` tuned with **GridSearchCV (5-fold, MAE)**.
@@ -76,11 +85,12 @@ Many orders → **one row per customer**, using orders **≤ 2026-09-30 only**.
 | Model | Tuned hyperparameters | Best values |
 |---|---|---|
 | Linear Regression | — | — |
-| KNN Regressor | `n_neighbors`, `weights` | 50, distance |
-| Decision Tree | `max_depth`, `min_samples_leaf` | 3, 5 |
-| Random Forest | `max_depth`, `min_samples_leaf`, `max_features` | 6, 10, sqrt |
-| Gradient Boosting | `n_estimators`, `learning_rate`, `max_depth` | 100, 0.05, 1 |
-| SVR | `C`, `epsilon`, `gamma` | 300, 100, 0.003 |
+| KNN Regressor | `n_neighbors`, `weights` | 75, distance |
+| Decision Tree | `max_depth`, `min_samples_leaf` | 2, 1 |
+| Random Forest | `max_depth`, `min_samples_leaf`, `max_features` | 3, 3, sqrt |
+| Gradient Boosting | `n_estimators`, `learning_rate`, `max_depth` | 100, 0.02, 2 |
+| SVR | `C`, `epsilon`, `gamma` | 10000, 25, 0.0003 |
+| Bonus: Voting | average of SVR + Random Forest + Gradient Boosting | — |
 
 ## 7. Model Comparison & Evaluation Results
 
@@ -88,37 +98,40 @@ CV = 5-fold × 3 repeats on the training set · Test = 84 unseen customers.
 
 | Model | CV MAE | Test MAE | Test RMSE | Test R² |
 |---|---:|---:|---:|---:|
-| **SVR** 🏆 | **255.2** | **188.1** | 260.2 | 0.397 |
-| Random Forest | 264.4 | 208.3 | 264.4 | 0.377 |
-| KNN Regressor | 266.4 | 216.6 | 273.4 | 0.334 |
-| Gradient Boosting | 268.2 | 202.2 | **257.6** | **0.409** |
-| Decision Tree | 273.9 | 227.8 | 311.2 | 0.137 |
-| Linear Regression | 284.0 | 205.4 | 271.2 | 0.345 |
+| **SVR** 🏆 | **245.5** | **178.5** | **244.5** | **0.467** |
+| Voting (SVR + RF + GB) | 251.9 | 195.1 | 249.4 | 0.446 |
+| Random Forest | 259.4 | 205.2 | 256.7 | 0.413 |
+| KNN Regressor | 260.7 | 208.4 | 267.8 | 0.361 |
+| Gradient Boosting | 263.5 | 211.0 | 265.2 | 0.374 |
+| Linear Regression | 265.1 | 201.0 | 249.1 | 0.447 |
+| Decision Tree | 267.2 | 213.2 | 285.8 | 0.272 |
 | Baseline (predict the mean) | — | 279.5 | 343.3 | −0.050 |
 
 ![Model comparison](images/model_comparison.png)
 ![Actual vs predicted](images/actual_vs_predicted.png)
 
-> CV RMSE (~410–430) is higher than test RMSE (~260) because the 5,074-SAR customer is in the training data: when that customer falls in a validation fold, squared errors jump.
+> CV RMSE (~390–420) is higher than test RMSE (~245–285) because the 5,074-SAR customer is in the training data: when that customer falls in a validation fold, squared errors jump.
 
 ## 8. Best Model — SVR
 
-**Lowest MAE in cross-validation and on the test set — 33 % smaller error than the baseline.**
+**Lowest MAE in cross-validation and on the test set, best test R² — 36 % smaller error than the baseline.**
 
-1. **Robust loss:** errors under `epsilon` (100 SAR) are ignored and bigger ones grow linearly, so one extreme customer cannot pull the model (Linear Regression squares errors).
-2. **Smooth non-linear curve:** the RBF kernel with a small `gamma` captures that spending grows with history but levels off.
-3. **Right size for small data:** strong regularisation fits 336 training customers without overfitting (the single tree overfits most).
+1. **Robust loss:** errors under `epsilon` (25 SAR) are ignored and bigger ones grow linearly, so big spenders cannot pull the model.
+2. **Smooth, almost-linear curve:** a tiny `gamma` with a large `C` bends gently with spending history, without the jumps of a tree.
+3. **Right size for small data:** a smooth regularised model generalises better on 336 training customers.
 
-Trade-off: Gradient Boosting has a slightly better RMSE/R²; SVR under-predicts the very biggest spenders.
+**What improved the results** (judged by cross-validation only): feature selection 26 → 16, target capping while training, wider hyperparameter grids. Version 1 → version 2: Test MAE 188 → **179**, R² 0.40 → **0.47**.
+
+Trade-off: SVR under-predicts the very biggest spenders.
 
 ![Feature importance](images/best_model_feature_importance.png)
 
 ## 9. Conclusion
 
-* Clean data and a correct target matter more than the algorithm — all tuned models score MAE 188–228 SAR.
-* **Past behaviour** (basket size, total spend, last-30-days spend) is the strongest predictor; demographics add little.
-* Next-month spending is noisy: about **40 %** of the variation is explained.
-* Next steps: more months of history, a two-stage model (*will they buy?* → *how much?*), log-transformed target.
+* Clean data and a correct target matter more than the algorithm.
+* Fewer, stronger features beat more features on a small dataset.
+* **Past behaviour** (total spend, basket size, last-30-days spend) is the strongest predictor; demographics add little.
+* About half of next month's spending is still unexplained (salary days, events, offers). Next steps: more months of history and a two-stage model (*will they buy?* → *how much?*).
 
 ---
 
@@ -130,7 +143,7 @@ customer-spending-regression/
 ├── notebooks/
 │   └── customer_spending_regression.ipynb   full project, executed with outputs
 ├── src/
-│   └── data_pipeline.py  cleaning, net-spend rule, features (commented)
+│   └── data_pipeline.py  cleaning, net-spend rule, features, target capping
 ├── images/               charts used in this README
 ├── results/
 │   └── regression_results.csv
