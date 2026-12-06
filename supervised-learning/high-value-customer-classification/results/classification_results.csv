@@ -1,0 +1,9 @@
+Model,CV F1,CV ROC-AUC,CV Accuracy,Test Accuracy,Test Precision,Test Recall,Test F1,Test ROC-AUC
+Naive Bayes,0.672,0.729,0.656,0.702,0.619,0.743,0.675,0.78
+Random Forest,0.67,0.734,0.674,0.643,0.558,0.686,0.615,0.738
+SVC,0.664,0.744,0.674,0.679,0.6,0.686,0.64,0.753
+Logistic Regression,0.66,0.743,0.666,0.679,0.6,0.686,0.64,0.76
+Gradient Boosting,0.659,0.699,0.652,0.655,0.575,0.657,0.613,0.725
+KNN Classifier,0.65,0.728,0.657,0.667,0.581,0.714,0.641,0.749
+Decision Tree,0.631,0.682,0.627,0.643,0.549,0.8,0.651,0.748
+Baseline (majority class),,,,0.583,,,0.0,0.5
